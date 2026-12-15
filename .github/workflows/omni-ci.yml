@@ -66,6 +66,28 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm ci
 
+      - name: Capture npm dependency audit
+        if: ${{ !cancelled() }}
+        run: |
+          npm audit --json > npm-audit-report.json || audit_exit=$?
+          if [ ! -s npm-audit-report.json ]; then
+            echo "npm audit did not produce a report."
+            exit 1
+          fi
+          node -e "const r=require('./npm-audit-report.json'); const m=r.metadata?.vulnerabilities ?? {}; console.log(JSON.stringify({metadata:m, advisoryCount:Object.keys(r.vulnerabilities ?? {}).length}, null, 2));"
+          if [ "${audit_exit:-0}" -ne 0 ]; then
+            echo "::warning::npm audit reported vulnerabilities; see the uploaded npm-audit-report artifact."
+          fi
+
+      - name: Upload npm audit report
+        if: ${{ always() && hashFiles('npm-audit-report.json') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-report
+          path: npm-audit-report.json
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Build frontend assets
         if: ${{ !cancelled() }}
         run: npm run build
