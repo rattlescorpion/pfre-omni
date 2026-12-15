@@ -1,0 +1,98 @@
+# Omni 360° Repository Audit — Static Baseline (15 December 2026)
+
+## Scope and limitations
+Repository: `rattlescorpion/pfre-omni`, default branch `main`. This is a static GitHub source inspection, not a local execution or penetration test. No Laravel runtime, database, queue, external integration, production environment, or deployed instance was accessed. PHPUnit, PHPStan, Pint, Vite build, and `php artisan route:list` were not executed. Findings distinguish source-tree evidence from runtime conclusions.
+
+## Executive summary
+The repository contains a Laravel 10 / PHP 8.4 application with Blade/Tailwind/Alpine/Vite dependencies. MySQL is the documented and configured default database, while PostgreSQL is also configured. The highest-priority static finding is a mismatch between route declarations and controller files: multiple API routes import classes whose expected files/directories are absent from the inspected tree. Some web routes also reference absent controller classes. These are likely to cause route registration or request failures and require runtime confirmation.
+
+The deployment workflow is named `Deploy`, but its final step explicitly states deployment is not configured. It runs only on pushes to `main` and does not provide pull-request CI. README architecture and scale claims also appear inconsistent with the inspected source tree.
+
+## Findings
+
+### High — API routes reference controller classes absent from the inspected source tree
+Evidence:
+- `routes/api.php` imports `Api\\Auth\\AuthApiController`, `Api\\Crm\\LeadApiController`, `Api\\Inventory\\PropertyApiController`, `Api\\Finance\\InvoiceApiController`, `Api\\Finance\\JournalApiController`, `Api\\Hrms\\PayrollApiController`, and `Api\\Hrms\\AttendanceApiController`.
+- The inspected `app/Http/Controllers/Api` listing contains only `BaseApiController.php` and `Crm/`.
+- The inspected `app/Http/Controllers/Api/Crm` listing contains only `ERegistrationApiController.php`.
+- The expected `Api/Auth`, `Api/Inventory`, `Api/Finance`, and `Api/Hrms` directories were absent from the GitHub contents listing.
+
+Impact: route actions reference classes that do not appear at their PSR-4 paths. Route caching/listing or requests may fail.
+Remediation: run `php artisan route:list` in safe local/CI; implement intended controllers with authorization, validation and tests, or remove/disable unfinished routes. Do not add empty placeholders.
+
+### High — Web routes reference controller classes absent from the inspected tree
+Evidence:
+- `routes/web.php` imports `App\\Http\\Controllers\\Finance\\FinanceController` and `App\\Http\\Controllers\\DocumentController`.
+- The inspected controller root has no `Finance/` directory and no `DocumentController.php`.
+- Other imported paths including LeadController, ProjectController, PropertyController, Hrms/EmployeeController, Crm/TaskController, and Directory/DirectoryEntityController were present.
+
+Impact: finance/document routes may reference missing classes. Confirm route registration and focused tests.
+Remediation: establish whether features were renamed, removed, or are pending; correct routes or implement the intended behavior.
+
+### High — Workflow is not a deployment workflow and does not run on pull requests
+Evidence:
+- `.github/workflows/deploy.yml` is named `Deploy` and triggers only on pushes to `main`.
+- It installs Composer/npm dependencies, builds assets and runs `php artisan test`.
+- The final step prints: `Deployment is not configured in this workflow.`
+- It does not run `composer run-script analyse` or `composer lint`.
+- README badge points to a workflow named `CI`, while the inspected workflow is named `Deploy`.
+
+Impact: documentation may imply CI/deployment capabilities that are not configured; PRs may not receive automated validation.
+Remediation: add a dedicated PR CI workflow for dependency install, route registration, tests, Pint, PHPStan and frontend build. Keep deployment separate and configure it only after confirming target, secrets and approvals.
+
+### Medium — README architecture and scale claims are not supported by inspected source
+Evidence:
+- README describes 306 module controllers and 1,700+ REST endpoints.
+- The inspected controller tree is comparatively small.
+- The inspected `routes/api.php` contains a limited set of explicit declarations and resource routes, not evidence of 1,700+ endpoints.
+- Extensive module/integration claims were not verified.
+
+Impact: project documentation may overstate implemented functionality.
+Remediation: inventory actual routes, controllers, models, migrations, jobs and UI pages; label implemented, partial, planned and conceptual functionality separately.
+
+### Medium — Example environment uses development defaults and assumes MySQL/Redis
+Evidence:
+- `.env.example` sets `APP_ENV=local`, `APP_DEBUG=true`, `DB_CONNECTION=mysql`, and Redis for cache/session/queue.
+- `config/database.php` defaults to MySQL but also includes PostgreSQL.
+- README advertises MySQL 8 and Redis 7.
+
+Impact: copying example values directly into production would be unsafe; Redis may be a required runtime dependency unless overridden.
+Remediation: document local-only defaults and ensure production explicitly sets secure values, secrets and supported drivers. Confirm actual database per environment before migrations.
+
+### Medium — Visible test suite is narrow relative to documented platform scope
+Evidence: inspected `tests/Feature` contains ExampleTest, ProjectInventoryTest, PropertyInventoryTest, and PropertyOwnershipServiceTest; `tests/Unit` contains ExampleTest.
+Impact: visible tests do not demonstrate coverage for API authentication, tenant isolation, finance, HRMS, document access or integration workflows.
+Remediation: prioritize route-registration, authentication, authorization, cross-tenant denial, directory CRUD, project/property relationships, soft-delete, file authorization and finance tests.
+
+### Medium — API rate limiter is configured in two providers
+Evidence: `AppServiceProvider::configureRateLimiting()` defines `api`, `auth`, and `critical`; `RouteServiceProvider::boot()` separately defines `api` with the same apparent 60/minute rule.
+Impact: duplicate configuration creates ambiguity; this is not proof of a runtime vulnerability.
+Remediation: choose one canonical owner for named limiters and add tests for auth and critical-operation throttles.
+
+## Repository facts established
+- Composer requires PHP `^8.4` and Laravel `^10.50.2`.
+- Composer scripts include `test`, `test-parallel`, `lint` (Pint), and `analyse` (PHPStan).
+- Frontend package scripts include `dev` and `build`.
+- `routes/api.php` uses versioned API routes and Sanctum for protected route groups.
+- `routes/web.php` groups application pages behind `auth` and `verified`.
+- Database configuration supports MySQL, PostgreSQL, SQLite and SQL Server; default is MySQL.
+- Migration listing includes core Laravel, real-estate and directory-related migrations.
+- No live database was inspected; migration files do not establish which migrations have run.
+
+## Prioritized next work
+1. **P0 — Restore route integrity:** resolve missing API/web controller references and verify `php artisan route:list`.
+2. **P0 — Establish PR CI:** run Composer install, route smoke test, PHPUnit/Pest, Pint, PHPStan and `npm run build` on pull requests.
+3. **P1 — Security review:** trace tenant/organization ownership through middleware, policies, models, controllers, jobs, exports and file storage; add cross-tenant denial tests.
+4. **P1 — Data integrity:** review Projects, Properties, Directory Entities, Ownerships and identity-document migrations/models; validate reversible migrations.
+5. **P1 — Authentication:** verify login, registration, password reset, email verification, session invalidation, Sanctum token lifecycle and authorization.
+6. **P2 — Documentation accuracy:** reconcile README claims with verified routes/modules.
+7. **P2 — Product roadmap:** stabilize Contacts/Companies 360° first, then Projects 360° and Properties 360°.
+
+## Not completed / requires a provisioned runtime
+- `composer test`, `composer run-script analyse`, `composer lint`, `npm run build`, and `php artisan route:list` were not executed.
+- No runtime bug was reproduced or fixed in this static audit.
+- No database connection, migration status, production data, tenant isolation, deployment, or live security posture was verified.
+- No production deployment or destructive operation was performed.
+
+## Definition of next audit completion
+Provision a disposable local/CI environment, execute the checks above, reproduce missing-controller route failures, implement focused fixes with regression tests, and open a separate reviewed PR. Keep production and user data untouched.
