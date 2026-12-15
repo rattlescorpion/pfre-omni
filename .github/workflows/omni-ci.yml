@@ -60,16 +60,21 @@ jobs:
         run: php artisan route:list --except-vendor
 
       - name: Run automated tests
+        if: ${{ !cancelled() }}
         run: composer test
 
       - name: Check PHP formatting
+        if: ${{ !cancelled() }}
         run: composer lint -- --test
 
       - name: Run static analysis
+        if: ${{ !cancelled() }}
         run: composer run-script analyse
 
       - name: Install frontend dependencies
+        if: ${{ !cancelled() }}
         run: npm ci
 
       - name: Build frontend assets
+        if: ${{ !cancelled() }}
         run: npm run build
