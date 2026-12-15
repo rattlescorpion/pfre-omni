@@ -62,3 +62,33 @@ Laravel route listing stops at this first missing controller. The additional mis
 - Do not expose PAN/Aadhaar, bank details, payroll, internal notes or cross-tenant records in public API resources.
 - Every implementation must include feature tests for unauthenticated denial, unauthorized denial, tenant isolation, validation failures and successful permitted behavior.
 - Keep schema migrations and production data untouched until separately reviewed and approved.
+
+
+## Authentication and existing API contract review (15 December 2026)
+
+A follow-up source review inspected `routes/api.php`, `config/auth.php`, `config/sanctum.php`, `User`, `Lead`, `Property`, and the existing eRegistration API request/controller.
+
+### Authentication decisions required before implementation
+
+- `POST /api/v1/register` is currently public and only protected by the `auth` named throttle. The repository does not establish whether Omni permits public self-service registration, invitation-only onboarding, or administrator-provisioned accounts. Do not implement public account creation until this product/security policy is decided.
+- `POST /api/v1/login` needs a defined credential contract, account-status handling, token naming/abilities, expiry/revocation policy, and rate-limit behavior. Sanctum is installed and `auth:sanctum` protects the private route group; `config/auth.php` currently defines only the web session guard. Sanctum bearer-token auth can use the configured provider, but token issuance still needs a real controller and tests.
+- `GET /api/v1/user` returns the authenticated User model directly. Before expanding this endpoint, define an allowlisted user resource so internal security fields, role/permission internals, and other non-public attributes are not serialized.
+- Logout must revoke the current access token when the request is token-authenticated, while preserving correct behavior for first-party session authentication.
+
+### Existing API patterns that need correction before reuse
+
+- `ERegistrationApiController::store()` uses `auth()->id() ?? 1`, which can attribute a write to a fabricated user ID. The authenticated user must be authoritative; missing identity must fail closed.
+- `StoreERegistrationRequest::authorize()` currently returns `true` for every authenticated caller and accepts `created_by` from request input. It also accepts PAN/Aadhaar fields; these require explicit field-level authorization, minimization, secure storage/handling, and non-disclosure in resources/logs.
+- `ERegistrationApiController::index()` calls an unfiltered `getAll()` service method; no tenant or organization scope is visible in this controller/service contract. This must be resolved before treating it as a safe pattern for CRM API endpoints.
+- `Lead` model fields (for example `name`, `phone`, `email`, `stage`, `source_id`) do not match the inspected `create_leads_table` migration fields (`full_name`, `category`, JSON `phone_numbers`/`emails`, `source`, `priority`). A Lead API cannot safely be implemented by assuming the model and migration agree.
+- `Property` exposes owner contact fields and relationships to other missing models. Public search/show endpoints require a deliberately limited public-property query/resource and publication/availability rules; serializing the Eloquent model directly would be unsafe.
+
+### Safe implementation sequence
+
+1. Decide registration policy and API login/token contract.
+2. Reconcile Lead and Property model/schema contracts and establish tenant/organization ownership semantics.
+3. Add explicit API resources, authorization policies, scoped query services and request validation.
+4. Add tests for anonymous denial, account lock/suspension, token issuance/revocation, role/permission checks, cross-tenant access denial, public-field allowlisting, and invalid input.
+5. Only then implement controller actions and require the route-list + CI gates to pass.
+
+No controllers, route definitions, migrations, credentials, or database records were changed during this review. No live tenant/database state was inspected.
