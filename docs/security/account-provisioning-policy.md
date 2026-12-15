@@ -43,7 +43,6 @@ New accounts must be created by an authorized administrator. Public self-service
 
 Before implementation, inspect and reconcile the current Laravel User model, organization/tenant relationship, Spatie/custom role and permission implementation, Sanctum token lifecycle, and existing migrations. Resolve the known mixed permission implementation before relying on it for administrator authorization.
 
-
 ## Repository audit blockers discovered before implementation
 
 The current `main` branch contains pre-existing authentication/provisioning inconsistencies that must be resolved before enabling administrator account creation:
@@ -53,7 +52,7 @@ The current `main` branch contains pre-existing authentication/provisioning inco
 - `UserPolicy` assumes `tenant_id` exists on users, but the inspected original users-table migration does not define it and the `User` model's fillable list does not include it. The policy's tenant comparisons are therefore not backed by the inspected schema. Confirm the intended tenant model and all later migrations/live migration state before changing schema.
 - `User` imports Spatie `HasRoles` but also declares its own `roles()`, `permissions()`, and `hasRole()` methods. These conflict with Spatie's role/permission contract; the custom pivots (`user_roles`, `user_permissions`) also differ from Spatie's conventional tables. Select one authoritative implementation and reconcile it deliberately.
 - Role names are inconsistent across the inspected policy and seeders (including different casing and naming conventions). The authorization vocabulary must be normalized through a reviewed data migration, not by assuming current names.
-- Multiple seeders contain hard-coded administrator/demo credentials and personal account defaults. Do not execute these seeders against production. Replace credential literals with an explicit, environment-gated, one-time bootstrap process that requires secrets supplied outside source control; do not disclose or reuse any repository-embedded credentials. If any embedded credentials may have been used in a real environment, rotate them immediately through the approved account recovery process.
-- Existing seeders use different administrator identities and role models. The initial administrator bootstrap must be reconciled with the actual PFRE owner account and existing production users before any account changes.
+- Three inspected seeders contain hard-coded account credential literals or create default user accounts: `database/seeders/DatabaseSeeder.php`, `database/seeders/AdminSeeder.php`, and `database/seeders/UserSeeder.php`. Do not execute these seeders against production. Replace credential literals with an explicit, environment-gated, one-time bootstrap process that requires secrets supplied outside source control; do not disclose or reuse any repository-embedded credentials. If any embedded credentials may have been used in a real environment, rotate them immediately through the approved account recovery process.
+- The seeders use different administrator identities, role models, and role naming conventions. The initial administrator bootstrap must be reconciled with the actual PFRE owner account and existing production users before any account changes.
 
 These findings are static source observations only. No database, deployed environment, existing account, or credential was accessed or changed.
