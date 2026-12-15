@@ -140,3 +140,22 @@ The dedicated PR workflow has been created in [PR #6](https://github.com/rattles
 - Static analysis: **not complete; 132 findings**.
 - Dependency security review: **not complete**.
 - Production database, credentials, deployment, and live tenant isolation: **not tested or changed**.
+
+
+## Schema and model contract verification addendum (15 December 2026)
+
+A second source-level pass inspected the current `main` branch directly. The following findings are confirmed by the checked-in files, not inferred from PHPStan output alone.
+
+| Area | Model/service expectation | Checked-in schema or tree evidence | Required resolution |
+|---|---|---|---|
+| Employees | `Employee` fillable/casts/relationships expect `emp_no`, `first_name`, `last_name`, `joining_date`, `confirmation_date`, `employment_type`, department and related HRMS attributes. | `2026_04_14_000005_create_employees_table.php` instead creates `employee_id`, `basic_salary`, `date_of_joining`, `employment_status`, `pan_number`, and `ifsc_code`; it does not define the model's expected name/date fields. | Agree on the canonical employee contract and inspect all consumers/data before adding a forward-only migration or revising the model. Do not rewrite an applied migration. |
+| Property media | `Property::primaryMedia()` filters `property_media.is_primary` and references `PropertyMedia::class`. | `2026_04_14_000013_create_property_media_table.php` defines `is_featured`, described as the thumbnail flag. No `app/Models/PropertyMedia.php` exists in the inspected `main` tree. | Define media semantics (primary vs featured), implement the missing model against the actual table, and add relationship tests. Do not assume the two flags are interchangeable without confirming UI/business behavior. |
+| CRM tasks | `TaskService` imports `App\\Repositories\\Crm\\TaskRepository` and calls `getUpcoming()`. | The recursive `main` tree contains no `app/Repositories` directory. | Inspect the tasks migration, Task model, controllers and all service callers; then implement a real repository or refactor the service to the established query/service pattern with tests. |
+| Permissions | `User` uses Spatie `HasRoles` and also declares custom `roles()`, `permissions()`, `hasRole()`, and `hasPermission()` methods. | The repository includes a custom `permissions` migration and custom `user_roles`/user-permission relationship conventions, while Composer also installs `spatie/laravel-permission`. | Choose and document one authoritative permission model, inspect all migrations/config/seeds/callers, and plan a compatibility migration if needed. Avoid overriding package behavior without explicit intent. |
+
+### Scope and safety
+
+- These findings are from source files on `main`; no live database schema, applied migration history, production records, or deployed runtime was queried.
+- The existing `PropertyInventoryTest` exercises a separate legacy property schema (`project_id`, `unit_number`, `carpet_area`, `base_price`) and does not cover the `PropertyMedia` relationship or prove the newer `Property` model contract.
+- No model, migration, repository, controller, or production data was changed as part of this verification.
+- These are now explicit prerequisites for resolving the 132 PHPStan findings. Do not add placeholder classes, blanket ignores, or edits to historical migrations merely to make CI green.
