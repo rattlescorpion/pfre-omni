@@ -61,6 +61,15 @@ jobs:
       - name: Verify route registration
         run: php artisan route:list --except-vendor
 
+      # Laravel views use @vite; build the manifest before feature tests render pages.
+      - name: Install frontend dependencies
+        if: ${{ !cancelled() }}
+        run: npm ci
+
+      - name: Build frontend assets
+        if: ${{ !cancelled() }}
+        run: npm run build
+
       - name: Run automated tests
         if: ${{ !cancelled() }}
         run: |
@@ -103,11 +112,3 @@ jobs:
       - name: Run static analysis
         if: ${{ !cancelled() }}
         run: vendor/bin/phpstan analyse app tests --memory-limit=2G
-
-      - name: Install frontend dependencies
-        if: ${{ !cancelled() }}
-        run: npm ci
-
-      - name: Build frontend assets
-        if: ${{ !cancelled() }}
-        run: npm run build
