@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/rattlescorpion/pfre-omni/actions">
-    <img src="https://github.com/rattlescorpion/pfre-omni/workflows/CI/badge.svg" alt="CI Status" />
+    <img src="https://github.com/rattlescorpion/pfre-omni/actions/workflows/omni-ci.yml/badge.svg" alt="CI Status" />
   </a>
   <img src="https://img.shields.io/badge/PHP-8.4-blue?logo=php" alt="PHP 8.4" />
   <img src="https://img.shields.io/badge/Laravel-10.x-red?logo=laravel" alt="Laravel 10" />
