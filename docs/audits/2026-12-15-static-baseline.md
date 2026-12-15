@@ -96,3 +96,47 @@ Remediation: choose one canonical owner for named limiters and add tests for aut
 
 ## Definition of next audit completion
 Provision a disposable local/CI environment, execute the checks above, reproduce missing-controller route failures, implement focused fixes with regression tests, and open a separate reviewed PR. Keep production and user data untouched.
+
+
+## CI runtime validation addendum (15 December 2026)
+
+The initial static-only scope above has since been extended by GitHub Actions on the dedicated PR CI branch. These results are from an isolated GitHub-hosted runner using PHP 8.4, SQLite in-memory, and Node.js 24; they are not production checks.
+
+Latest reviewed run: [49597782023](https://github.com/rattlescorpion/pfre-omni/actions/runs/49597782023).
+
+| Check | Result |
+|---|---|
+| Composer dependency installation | Passed |
+| `php artisan route:list --except-vendor` | Failed |
+| `npm ci` and `npm run build` | Passed |
+| PHPUnit/Pest suite | Passed (12 tests) |
+| Pint changed-file check | Passed |
+| Larastan/PHPStan | Failed (132 findings) |
+
+### Confirmed route-registration failure
+
+The route-list command fails with:
+
+```text
+Class "App\\Http\\Controllers\\Api\\Auth\\AuthApiController" does not exist
+```
+
+The route source also imports absent API controllers for CRM leads, inventory properties, finance invoices/journal entries, and HRMS payroll/attendance. The web route file imports absent FinanceController and DocumentController. These remain unresolved; no empty stubs or silent route removals have been added.
+
+### Confirmed static-analysis baseline
+
+The CI workflow now loads Larastan through `phpstan.neon` and explicitly analyses `app` and `tests`. It reports 132 findings, including missing Eloquent model classes, missing repository/service dependencies, undefined model/resource properties, and an always-falsy `$issues` check in EnvironmentValidator. Some missing model classes correspond to existing migrations (for example tasks, permissions, notifications, leave requests and property media); other model/service references do not yet have a clear schema/domain implementation. These require schema-aware repair, not suppressions or placeholder classes.
+
+### CI workflow status
+
+The dedicated PR workflow has been created in [PR #6](https://github.com/rattlescorpion/pfre-omni/pull/6), still draft/open. Frontend build and all 12 tests pass, but route registration and static analysis remain failing. npm reports 13 dependency audit advisories (3 moderate, 10 high); a separate review is tracked in [Issue #8](https://github.com/rattlescorpion/pfre-omni/issues/8).
+
+### Updated completion state
+
+- Runtime route integrity: **not complete**.
+- Automated tests: **passing in CI**.
+- Frontend production build: **passing in CI**.
+- Changed-file formatting: **passing in CI**.
+- Static analysis: **not complete; 132 findings**.
+- Dependency security review: **not complete**.
+- Production database, credentials, deployment, and live tenant isolation: **not tested or changed**.
