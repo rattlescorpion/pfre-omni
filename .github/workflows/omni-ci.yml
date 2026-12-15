@@ -111,4 +111,4 @@ jobs:
 
       - name: Run static analysis
         if: ${{ !cancelled() }}
-        run: vendor/bin/phpstan analyse app tests --memory-limit=2G
+        run: vendor/bin/phpstan analyse --memory-limit=2G
