@@ -90,3 +90,50 @@ The migration directory currently contains the original `users` table migration 
 - The `UserPolicy` tenant comparisons therefore have no supporting tenant column in the inspected migration set. A per-user owner field on directory entities cannot safely substitute for tenant membership.
 
 **Implementation gate:** organization/tenant architecture must be decided explicitly before enabling multi-tenant administrator provisioning. The next schema proposal must distinguish (a) organization identity, (b) user membership and membership role, and (c) record ownership/assignment. Do not add a nullable `tenant_id` as a shortcut or infer tenant membership from `owner_user_id`. Verify the actual deployed schema and migration history read-only before drafting a migration.
+
+
+## 2026-12-16 read-only Neon schema verification
+
+A read-only catalog/schema review was completed through the connected Neon account. No user emails, names, password hashes, invitation secrets, or personal records were selected. No SQL writes were run.
+
+### Project and branch identification
+
+Two Neon projects are visible:
+- `pfre-preview` has a default branch named `production` with 63 non-system tables, and a separate `pfre-unified-preview` branch with 97 non-system tables.
+- `pfre-production` has a default branch named `production` with only two non-system tables (`contacts` and `properties`).
+
+The project named `pfre-production` therefore cannot be assumed to be the populated production database. The likely populated PFRE database is the `production` branch in `pfre-preview`, but the actual application connection target still needs confirmation from deployment configuration without exposing secret values.
+
+### Populated PFRE database: authentication and tenancy schema
+
+The `pfre-preview/production` branch contains:
+- `public.app_users`: UUID user identity, email, nullable password hash, full name, status, email verification and last-login timestamps.
+- `public.organizations`: UUID organization, unique slug, status, country/currency/timezone and settings.
+- `public.organization_memberships`: organization/user membership with invited/active/suspended/removed status and inviter reference.
+- `public.roles`: organization-scoped role keys and names.
+- `public.membership_roles`: organization-scoped membership-to-role assignments, with composite foreign keys tying both membership and role to the same organization.
+- `public.permissions` and `public.role_permissions`: permission catalogue and role grants.
+
+Aggregate-only verification returned one active app user, one active organization membership, one organization-scoped role with key `owner`, and 64 permission definitions/grants. This supports an existing owner membership model in the populated PFRE database; it does not establish the identity of that account. Do not infer the canonical owner email or change that account without an authorized identity review.
+
+The `neon_auth` schema also exists, but aggregate counts for its user, organization, member, and invitation tables were all zero. The populated public `app_users`/organization-membership model is therefore the active data model indicated by these counts; do not migrate users into Neon Auth or run Neon Auth invitations without a separate architecture decision.
+
+### Preview-only password setup support
+
+The `pfre-unified-preview` branch includes `public.app_user_password_setup_tokens`, with a unique token hash, user foreign key, and expiry timestamp. This table was not present in the populated `pfre-preview/production` branch table list. The preview schema therefore contains a password-setup-token mechanism that is not yet confirmed as deployed to the populated production branch. Its code path, token invalidation, expiry enforcement, and delivery mechanism must be reviewed before treating it as a production-ready invitation flow.
+
+The unified-preview branch also includes `pfre_team_member_accounts`, linking a team-member record to an organization membership. This is a useful separation between employee/team directory identity and application login identity; it must be preserved in any account provisioning design.
+
+### Tenant-isolation security blocker
+
+A read-only PostgreSQL catalog check found row-level security disabled on every inspected public table, including users, organizations, memberships, roles, contacts, projects, properties, and other organization-scoped tables. No policies were found in `pg_policies`.
+
+This does not by itself prove that application-level authorization is bypassable, but it means PostgreSQL RLS is not currently providing a second tenant-isolation boundary. Every tenant-scoped read/write must therefore be proven to apply organization scoping in the application layer, and an RLS design should be assessed before production multi-tenant exposure. Do not enable RLS blindly: policies must be designed for the actual connection role, session context, background jobs, and administrative workflows and tested before rollout.
+
+### Migration-history and source-of-truth discrepancy
+
+No non-system table with a name matching `%migrat%` was present in the populated PFRE production branch. This review therefore could not establish which migrations were applied or their order. The Laravel repository's migration files do not match the Neon schema model (Laravel users/roles tables versus the Neon `app_users`/organizations/memberships model). The repository-to-database deployment mapping must be clarified before applying Laravel migrations or using its seeders against Neon.
+
+### Revised implementation decision
+
+For the populated Neon PFRE database, the existing public `app_users`, `organizations`, `organization_memberships`, `roles`, `membership_roles`, and permission tables form the strongest current candidate for administrator-only provisioning. Preserve this model unless code/deployment evidence shows it is not the Omni application's target database. The next implementation review must trace the deployed application routes and data-access layer to these tables, verify the canonical owner account through an authorized identity check, and prove tenant scoping. Do not add a parallel Laravel user/tenant schema or seed a second proprietor account.
