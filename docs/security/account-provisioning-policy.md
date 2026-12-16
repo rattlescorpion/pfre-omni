@@ -137,3 +137,35 @@ No non-system table with a name matching `%migrat%` was present in the populated
 ### Revised implementation decision
 
 For the populated Neon PFRE database, the existing public `app_users`, `organizations`, `organization_memberships`, `roles`, `membership_roles`, and permission tables form the strongest current candidate for administrator-only provisioning. Preserve this model unless code/deployment evidence shows it is not the Omni application's target database. The next implementation review must trace the deployed application routes and data-access layer to these tables, verify the canonical owner account through an authorized identity check, and prove tenant scoping. Do not add a parallel Laravel user/tenant schema or seed a second proprietor account.
+
+
+## 2026-12-16 deployed-code path trace: PFRE website
+
+The source trace identified `rattlescorpion/pfre-website` as the codebase that directly connects to the populated Neon schema (`POSTGRES_URL` / `DATABASE_URL`, Node PostgreSQL client). This is distinct from the Laravel 10 `pfre-omni` repository, whose README targets MySQL and whose migration/model contracts do not match the Neon `app_users` schema. The Laravel repo must not be assumed to be the deployed Neon application without deployment evidence.
+
+### Authentication findings in pfre-website
+
+- `api/auth/[action].js` dispatches only `login`, `logout`, and `session`; no user creation/invitation action or public registration action is present.
+- `lib/auth-login.js` authenticates by comparing credentials to `ADMIN_EMAIL` and `ADMIN_PASSWORD` environment variables. It does not read `app_users.password_hash`. It issues a 12-hour signed cookie with a fixed owner role and returns a super-admin profile with wildcard permissions.
+- `lib/auth-session.js` uses a legacy production fallback unless `PFRE_SAAS_TENANT_AUTH_ENABLED=true`; that fallback returns wildcard permissions. When enabled, it resolves the signed cookie against the existing tenant context.
+- `lib/auth/session-verifier.js` verifies cookie signature, email, role and expiry. Logout clears the browser cookie; there is no server-side session record/denylist in this flow, so clearing a cookie does not revoke a copied signed cookie.
+- The populated Neon production branch has one active app-user row and one active owner membership, but aggregate-only verification shows the existing app-user has no password hash. No email/name/hash was read. The production branch lacks the password-setup-token table found on unified preview.
+- `lib/auth/tenant-context.js` correctly derives organization membership and role/permission grants from the database rather than trusting the cookie role. Preserve this as the basis of the future account authorization context.
+
+### Tenant-scope findings in pfre-website APIs
+
+- `api/contacts.js` and `api/team-directory.js` have SaaS code paths using `getTenantContext()`, explicit permission checks, and organization-scoped SQL.
+- Several other protected endpoints still verify the legacy signed cookie directly and do not resolve organization membership. In the inspected current source:
+  - `api/projects.js` selects all projects and updates by project ID without an organization predicate; inserts do not assign an organization.
+  - `api/manage-property.js` lists/updates/deletes/restores properties without an organization predicate.
+  - `api/add-property.js` inserts properties without an organization ID.
+  - `api/post-project.js` lists/writes projects without organization scoping.
+  - `api/project-configurations.js`, `api/project-land-references.js`, and `api/project-nearby-places.js` scope child rows by `project_id` but do not first prove that the project belongs to the authenticated organization.
+- `api/dropdown-master.js` is a global catalogue endpoint; its write action needs a dedicated platform-admin permission review rather than being treated as organization-owned data.
+- `api/properties.js` includes public listing behavior and should be reviewed separately for publication filtering and field minimization, not blindly wrapped in tenant auth.
+
+**Conclusion:** do not enable `PFRE_SAAS_TENANT_AUTH_ENABLED` globally yet. The contacts/team-directory tenant paths are not sufficient while projects, properties, and their child-resource APIs retain legacy cookie-only authorization and cross-organization query patterns.
+
+### Account provisioning issue opened
+
+A dedicated implementation issue was opened in the directly connected application repository: [pfre-website issue #12](https://github.com/rattlescorpion/pfre-website/issues/12). It records the admin-only account decision, DB-backed authentication requirements, existing owner preservation, setup-token lifecycle, session revocation, and route-by-route tenant-scope acceptance tests. No production changes, credentials, schema, or feature flags were changed.
