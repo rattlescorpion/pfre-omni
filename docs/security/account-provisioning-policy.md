@@ -78,3 +78,15 @@ The three seeder files were re-read from the current `main` branch. The findings
 6. Implement one-time administrator bootstrap only after the identity, organization, and authorization contracts are approved. It must refuse to create a duplicate identity, never reset an existing password, never print secrets, and be inaccessible over HTTP.
 
 The CI run checked during this re-review completed with failure: route registration failed because the auth controller is missing; the frontend build, 12 tests, and changed-file formatting check passed; PHPStan failed with 132 reported errors. This is a test-run result, not evidence of production behavior.
+
+
+## 2026-12-16 migration inventory (static, main branch)
+
+The migration directory currently contains the original `users` table migration and custom authorization migrations, but no migration creating an `organizations` or `tenants` table and no migration adding `tenant_id` to `users`.
+
+- The original `users` table includes identity, password hash, status/lock fields, preferences, timestamps, and soft deletes; it does not include `tenant_id`, `organization_id`, or an organization-membership pivot.
+- The custom authorization migrations create `roles`, `permissions`, `user_roles`, and `user_permissions`. The custom roles table includes `guard_name`, which overlaps with Spatie's role schema, but the custom pivot names differ from Spatie's conventional pivot names. No Spatie permission-table migration is present in the listed migration directory.
+- The newer directory module uses `directory_entities.owner_user_id` and audit-user foreign keys. This is an ownership reference, not an organization/tenant membership model. The directory migrations do not establish tenant isolation for all platform records.
+- The `UserPolicy` tenant comparisons therefore have no supporting tenant column in the inspected migration set. A per-user owner field on directory entities cannot safely substitute for tenant membership.
+
+**Implementation gate:** organization/tenant architecture must be decided explicitly before enabling multi-tenant administrator provisioning. The next schema proposal must distinguish (a) organization identity, (b) user membership and membership role, and (c) record ownership/assignment. Do not add a nullable `tenant_id` as a shortcut or infer tenant membership from `owner_user_id`. Verify the actual deployed schema and migration history read-only before drafting a migration.
