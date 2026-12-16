@@ -56,3 +56,25 @@ The current `main` branch contains pre-existing authentication/provisioning inco
 - The seeders use different administrator identities, role models, and role naming conventions. The initial administrator bootstrap must be reconciled with the actual PFRE owner account and existing production users before any account changes.
 
 These findings are static source observations only. No database, deployed environment, existing account, or credential was accessed or changed.
+
+
+## 2026-12-16 source recheck
+
+The three seeder files were re-read from the current `main` branch. The findings are more specific than the initial inventory:
+
+- `DatabaseSeeder::run()` inserts five settings rows using `DB::table('settings')->insert()`. This is not rerun-safe if those keys already exist. It also creates custom `App\\Models\\Role` records and a proprietor user, then assigns the role through the custom `user_roles` relationship.
+- `AdminSeeder::run()` creates a separate administrator identity and uses Spatie's `Spatie\\Permission\\Models\\Role` plus `assignRole()`.
+- `UserSeeder::run()` creates another proprietor identity and a sample agent, again using Spatie roles. Its role labels differ from the custom-role names in `DatabaseSeeder`.
+- The `User` model currently imports Spatie's `HasRoles` trait while declaring its own `roles()` and `hasRole()` methods. Consequently, choosing a seeder to preserve or invoking one as a bootstrap mechanism is unsafe until the authorization implementation is resolved.
+- The API route file still declares public `POST /api/v1/register`, alongside login/logout routes pointing to the missing `AuthApiController`. Route registration fails in the current CI run before endpoint behavior can be tested.
+
+### Safe sequencing
+
+1. Inventory every migration and seeder reference to users, organizations/tenants, roles, permissions, and pivots; compare that inventory with a read-only schema/migration-history snapshot from each real environment before any migration is designed.
+2. Confirm the canonical PFRE owner identity and existing administrator memberships from an authorized, read-only production review. Do not infer the account from seeder email literals.
+3. Select either Spatie or the custom authorization model and prepare a reversible mapping plan. Do not run mixed seeders during this work.
+4. Make non-account system settings seeding idempotent as a separate, tested change; preserve current setting values and do not overwrite operator-managed settings.
+5. Remove the public registration route/UI only in a dedicated route-contract change with tests, while keeping existing login behavior intact once a genuine controller/authentication contract exists.
+6. Implement one-time administrator bootstrap only after the identity, organization, and authorization contracts are approved. It must refuse to create a duplicate identity, never reset an existing password, never print secrets, and be inaccessible over HTTP.
+
+The CI run checked during this re-review completed with failure: route registration failed because the auth controller is missing; the frontend build, 12 tests, and changed-file formatting check passed; PHPStan failed with 132 reported errors. This is a test-run result, not evidence of production behavior.
